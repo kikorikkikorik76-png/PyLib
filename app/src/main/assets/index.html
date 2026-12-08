@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PyLib</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#14181f;color:#e8ecf2;font-family:sans-serif}
+.screen{display:flex;flex-direction:column;height:100%}
+[hidden]{display:none!important}
+header{display:flex;align-items:center;gap:12px;padding:14px 16px;font-size:20px;font-weight:bold}
+button{border:0;border-radius:10px;padding:12px;background:#2a3240;color:#e8ecf2;font-size:15px}
+.main{background:#ffd43b;color:#14181f;font-weight:bold}
+#list{flex:1;overflow:auto;padding:0 16px 90px}
+.item{display:flex;gap:8px;margin-bottom:8px}
+.item button:first-child{flex:1;text-align:left;font-family:monospace;font-size:17px}
+#plus{position:fixed;right:20px;bottom:20px;width:64px;height:64px;border-radius:50%;font-size:34px;padding:0}
+textarea{flex:1;width:100%;resize:none;border:0;outline:0;padding:12px 16px;background:#0d1015;color:#e8ecf2;font:15px/1.5 monospace;white-space:pre;tab-size:4}
+.bar{display:flex;gap:8px;padding:8px}
+.bar button{flex:1;padding:12px 4px}
+.modal{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;padding:20px}
+.box{width:100%;max-width:420px;background:#1d2330;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px}
+input{padding:12px;border-radius:10px;border:1px solid #46516a;background:#0d1015;color:#fff;font:17px monospace}
+#err{color:#ff7b72;min-height:18px;font-size:14px}
+code{display:block;word-break:break-all;background:#0d1015;padding:10px;border-radius:8px;user-select:all}
+</style></head><body>
+
+<div class="screen" id="home">
+  <header>PyLib</header>
+  <div id="list"></div>
+  <button id="plus" class="main" aria-label="Новая библиотека">+</button>
+</div>
+
+<div class="screen" id="editor" hidden>
+  <header><button id="back">←</button><span id="title"></span></header>
+  <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
+  <div class="bar"><button id="tab">⇥ Отступ</button><button id="addDef">+ def</button></div>
+  <div class="bar"><button id="save" class="main">Скачать .py</button><button id="share">Отправить</button><button id="lan">По Wi-Fi</button></div>
+</div>
+
+<div class="modal" id="create" hidden><div class="box">
+  <b>Название библиотеки</b>
+  <input id="name" placeholder="mylib" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
+  <div id="err"></div>
+  <button id="ok" class="main">Создать</button><button id="cancel">Отмена</button>
+</div></div>
+
+<div class="modal" id="net" hidden><div class="box">
+  <b>Открой на компьютере</b>
+  <code id="url"></code>
+  <span>Телефон и компьютер должны быть в одной Wi-Fi сети. Скачанный файл положи в папку проекта PyCharm. Пока это окно открыто, не сворачивай приложение.</span>
+  <button id="close">Закрыть</button>
+</div></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const KEY = 'pylib';
+const RESERVED = ('and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield ' +
+  'abc array ast asyncio calendar code copy csv datetime enum io json logging math os pickle platform random re signal site socket string struct sys test this threading time tkinter token turtle types typing uuid').split(' ');
+let libs = {}, current = null;
+try { libs = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+
+const store = () => localStorage.setItem(KEY, JSON.stringify(libs));
+const template = n => `# hello PyLib\n# Библиотека ${n}. Пиши функции вот так:\n#\n# def название_команды():\n#     код\n#\n# В другом файле: import ${n}\n#                 ${n}.название_команды()\n\n`;
+
+function render() {
+  const list = $('list');
+  list.textContent = '';
+  const names = Object.keys(libs).sort();
+  if (!names.length) list.textContent = 'Пока пусто. Нажми «+», чтобы создать библиотеку.';
+  for (const n of names) {
+    const row = document.createElement('div'); row.className = 'item';
+    const open = document.createElement('button'); open.textContent = n + '.py'; open.onclick = () => edit(n);
+    const del = document.createElement('button'); del.textContent = '🗑';
+    del.onclick = () => { if (confirm(`Удалить ${n}.py?`)) { delete libs[n]; store(); render(); } };
+    row.append(open, del); list.append(row);
+  }
+}
+
+function edit(n) {
+  current = n;
+  $('title').textContent = n + '.py';
+  $('code').value = libs[n];
+  $('home').hidden = true; $('editor').hidden = false;
+}
+
+function changed() { libs[current] = $('code').value; store(); }
+
+function insert(text) {
+  const c = $('code');
+  c.focus();
+  c.setRangeText(text, c.selectionStart, c.selectionEnd, 'end');
+  changed();
+}
+
+function goBack() {
+  if (!$('net').hidden) { window.Android && Android.stopServer(); $('net').hidden = true; return true; }
+  if (!$('create').hidden) { $('create').hidden = true; return true; }
+  if (!$('editor').hidden) { $('editor').hidden = true; $('home').hidden = false; render(); return true; }
+  return false;
+}
+
+function create() {
+  const n = $('name').value;
+  const error = !/^[a-z]+$/.test(n) ? 'Только маленькие английские буквы, без пробелов и цифр'
+    : RESERVED.includes(n) ? 'Это имя занято самим Python, выбери другое'
+    : Object.hasOwn(libs, n) ? 'У тебя уже есть такая библиотека' : '';
+  $('err').textContent = error;
+  if (error) return;
+  libs[n] = template(n); store();
+  $('create').hidden = true;
+  edit(n);
+}
+
+$('plus').onclick = () => { $('name').value = ''; $('err').textContent = ''; $('create').hidden = false; $('name').focus(); };
+$('ok').onclick = create;
+$('name').onkeydown = e => { if (e.key === 'Enter') create(); };
+$('cancel').onclick = $('back').onclick = $('close').onclick = goBack;
+$('code').oninput = changed;
+$('code').onkeydown = e => {
+  if (e.key !== 'Enter') return;
+  const c = $('code');
+  const line = c.value.slice(0, c.selectionStart).split('\n').pop();
+  e.preventDefault();
+  insert('\n' + line.match(/^\s*/)[0] + (line.trimEnd().endsWith(':') ? '    ' : ''));
+};
+$('tab').onclick = () => insert('    ');
+$('addDef').onclick = () => {
+  const c = $('code');
+  c.setSelectionRange(c.value.length, c.value.length);
+  insert((c.value.endsWith('\n') ? '\n' : '\n\n') + 'def my_command():\n    pass\n');
+};
+$('save').onclick = () => Android.save(current, $('code').value);
+$('share').onclick = () => Android.share(current, $('code').value);
+$('lan').onclick = () => {
+  const url = Android.startServer(current, $('code').value);
+  if (!url) return alert('Не нашёл локальную сеть. Подключись к Wi-Fi.');
+  $('url').textContent = url; $('net').hidden = false;
+};
+render();
+</script>
+</body></html>
